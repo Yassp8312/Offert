@@ -1,0 +1,85 @@
+---
+import '../styles/global.css';
+import { NEGOCIO, CREDITO } from '../lib/config';
+import { enlaceTel, enlaceWhatsapp } from '../lib/formato';
+
+interface Props {
+  titulo?: string;
+  descripcion?: string;
+  imagen?: string;
+  noIndex?: boolean;
+  claseBody?: string;
+}
+const { titulo, descripcion = `${NEGOCIO.nombreCompleto}: ${NEGOCIO.lema}.`, imagen, noIndex = false, claseBody = '' } = Astro.props;
+const tituloCompleto = titulo ? `${titulo} | ${NEGOCIO.nombre}` : `${NEGOCIO.nombreCompleto} · ${NEGOCIO.lema}`;
+const canonica = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
+const ruta = Astro.url.pathname;
+const anio = new Date().getFullYear();
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{tituloCompleto}</title>
+    <meta name="description" content={descripcion} />
+    <link rel="canonical" href={canonica} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#0f2a44" />
+    {noIndex && <meta name="robots" content="noindex, nofollow" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={NEGOCIO.nombreCompleto} />
+    <meta property="og:title" content={tituloCompleto} />
+    <meta property="og:description" content={descripcion} />
+    <meta property="og:url" content={canonica} />
+    <meta property="og:locale" content="es_ES" />
+    {imagen && <meta property="og:image" content={imagen} />}
+    <meta name="twitter:card" content={imagen ? 'summary_large_image' : 'summary'} />
+    <slot name="head" />
+  </head>
+  <body class={claseBody}>
+    <header class="cabecera">
+      <div class="contenedor">
+        <a href="/" class="marca" aria-label={`${NEGOCIO.nombreCompleto}, inicio`}>
+          <span class="marca-nombre">Ofert<span>tt</span></span>
+          <span class="marca-sub">Diplomacia Inmobiliaria</span>
+        </a>
+        <nav class="nav" aria-label="Principal">
+          <a href="/catalogo" aria-current={ruta.startsWith('/catalogo') ? 'page' : undefined}>Catálogo</a>
+          <a href="/catalogo?operacion=alquiler" class="solo-escritorio">Alquiler</a>
+          <a href="/contacto" aria-current={ruta === '/contacto' ? 'page' : undefined}>Contacto</a>
+        </nav>
+      </div>
+    </header>
+
+    <main><slot /></main>
+
+    <footer class="pie">
+      <div class="contenedor">
+        <div>
+          <h3>{NEGOCIO.nombreCompleto}</h3>
+          <p>{NEGOCIO.lema}. Te acompañamos desde la primera visita hasta la firma.</p>
+        </div>
+        <div>
+          <h3>Explora</h3>
+          <ul>
+            <li><a href="/catalogo?operacion=venta">Casas en venta</a></li>
+            <li><a href="/catalogo?operacion=alquiler">En alquiler</a></li>
+            <li><a href="/catalogo?operacion=permuta">Permutas</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Contacto</h3>
+          <ul>
+            {NEGOCIO.telefonos.map((t) => <li><a href={enlaceTel(t)}>{t}</a></li>)}
+            <li><a href={enlaceWhatsapp(NEGOCIO.whatsapp, 'Hola, vi su web y quiero información.')} target="_blank" rel="noopener">WhatsApp</a></li>
+          </ul>
+        </div>
+        <div class="pie-final">
+          <span>© {anio} {NEGOCIO.nombreCompleto} · {NEGOCIO.ciudad}</span>
+          <a class="credito" href={CREDITO.enlace} target="_blank" rel="noopener">{CREDITO.texto} ☕</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

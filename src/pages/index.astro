@@ -1,0 +1,95 @@
+---
+import Base from '../layouts/Base.astro';
+import TarjetaCasa from '../components/TarjetaCasa.astro';
+import { clientePublico, SELECT_TARJETA, type Casa } from '../lib/supabase';
+import { NEGOCIO, OPERACIONES, PROVINCIAS, TIPOS } from '../lib/config';
+import { enlaceWhatsapp } from '../lib/formato';
+
+const sb = clientePublico();
+const [destacadasRes, recientesRes] = await Promise.all([
+  sb.from('casas').select(SELECT_TARJETA).eq('destacada', true).neq('estado', 'vendida')
+    .order('updated_at', { ascending: false }).limit(6),
+  sb.from('casas').select(SELECT_TARJETA).neq('estado', 'vendida')
+    .order('created_at', { ascending: false }).limit(8),
+]);
+const destacadas = (destacadasRes.data ?? []) as unknown as Casa[];
+const idsDestacadas = new Set(destacadas.map((c) => c.id));
+const recientes = ((recientesRes.data ?? []) as unknown as Casa[]).filter((c) => !idsDestacadas.has(c.id)).slice(0, 8);
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=300');
+---
+<Base>
+  <section class="hero">
+    <div class="contenedor">
+      <h1>Encuentra tu casa en Cuba, sin vueltas</h1>
+      <p>Casas, apartamentos y terrenos en venta, alquiler y permuta, con fotos reales y contacto directo con {NEGOCIO.agente}.</p>
+      <form class="buscador" action="/catalogo" method="get" role="search">
+        <label class="oculto-visual" for="b-op">Operación</label>
+        <select id="b-op" name="operacion">
+          <option value="">Comprar, alquilar…</option>
+          {Object.entries(OPERACIONES).map(([v, n]) => <option value={v}>{n}</option>)}
+        </select>
+        <label class="oculto-visual" for="b-tipo">Tipo</label>
+        <select id="b-tipo" name="tipo">
+          <option value="">Cualquier tipo</option>
+          {Object.entries(TIPOS).map(([v, n]) => <option value={v}>{n}</option>)}
+        </select>
+        <label class="oculto-visual" for="b-prov">Provincia</label>
+        <select id="b-prov" name="provincia">
+          <option value="">Toda Cuba</option>
+          {PROVINCIAS.map((p) => <option value={p}>{p}</option>)}
+        </select>
+        <label class="oculto-visual" for="b-q">Zona o palabra</label>
+        <input id="b-q" name="q" type="search" placeholder="Guanabo, Vedado, piscina…" />
+        <button class="btn btn-primario" type="submit">Buscar</button>
+      </form>
+    </div>
+  </section>
+
+  {destacadas.length > 0 && (
+    <section class="seccion">
+      <div class="contenedor">
+        <div class="seccion-cabeza">
+          <div><h2>Destacadas</h2><p>Las propiedades que más recomendamos ahora mismo.</p></div>
+          <a class="btn btn-borde" href="/catalogo">Ver todo el catálogo</a>
+        </div>
+        <div class="rejilla">{destacadas.map((c) => <TarjetaCasa casa={c} />)}</div>
+      </div>
+    </section>
+  )}
+
+  {(recientes.length > 0 || destacadas.length === 0) && <section class="seccion">
+    <div class="contenedor">
+      <div class="seccion-cabeza">
+        <div><h2>Recién publicadas</h2><p>Lo último que ha entrado al catálogo.</p></div>
+        {destacadas.length === 0 && <a class="btn btn-borde" href="/catalogo">Ver todo el catálogo</a>}
+      </div>
+      {recientes.length > 0
+        ? <div class="rejilla">{recientes.map((c) => <TarjetaCasa casa={c} />)}</div>
+        : <div class="vacio">Muy pronto publicaremos nuevas propiedades. Escríbenos y te avisamos.</div>}
+    </div>
+  </section>}
+
+  <section class="seccion">
+    <div class="contenedor">
+      <div class="ventajas">
+        <div class="ventaja"><b>Contacto directo</b><p>Hablas con el agente por WhatsApp o teléfono, sin formularios ni intermediarios.</p></div>
+        <div class="ventaja"><b>Fotos reales</b><p>Cada anuncio muestra la propiedad tal como es, para que no pierdas tiempo en visitas.</p></div>
+        <div class="ventaja"><b>Te acompañamos</b><p>Te orientamos en papeles, notaría y negociación hasta cerrar el trato.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="seccion">
+    <div class="contenedor">
+      <div class="franja-cta">
+        <div>
+          <h2>¿Buscas algo concreto?</h2>
+          <p>Dinos zona, presupuesto y cuartos, y te mandamos opciones que no están publicadas.</p>
+        </div>
+        <a class="btn btn-whatsapp" target="_blank" rel="noopener"
+          href={enlaceWhatsapp(NEGOCIO.whatsapp, 'Hola, estoy buscando una propiedad con estas características: ')}>Escribir por WhatsApp</a>
+      </div>
+    </div>
+  </section>
+</Base>

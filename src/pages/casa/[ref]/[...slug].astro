@@ -1,0 +1,181 @@
+---
+import Base from '../../../layouts/Base.astro';
+import TarjetaCasa from '../../../components/TarjetaCasa.astro';
+import { clientePublico, SELECT_TARJETA, urlFoto, type Casa } from '../../../lib/supabase';
+import { NEGOCIO, ESTADOS } from '../../../lib/config';
+import {
+  enlaceTel, enlaceWhatsapp, formatoPrecio, limpiarTexto, nombreOperacion, nombreTipo, resumen, ubicacion, urlCasa,
+} from '../../../lib/formato';
+import { SUPABASE_KEY, SUPABASE_URL } from '../../../lib/supabase';
+
+const ref = Number(Astro.params.ref);
+if (!Number.isInteger(ref)) return new Response(null, { status: 404 });
+
+const sb = clientePublico();
+const { data } = await sb.from('casas').select('*, fotos(*)').eq('ref', ref).maybeSingle();
+if (!data) return Astro.rewrite('/404');
+const casa = data as Casa;
+
+// URL canónica con el slug correcto
+if (casa.slug && Astro.params.slug !== casa.slug) return Astro.redirect(urlCasa(casa), 301);
+
+const fotos = [...(casa.fotos ?? [])].sort((a, b) => a.orden - b.orden);
+const precio = formatoPrecio(casa.precio, casa.moneda, casa.periodo);
+const lugar = ubicacion(casa);
+const telefonos = casa.telefonos?.length ? casa.telefonos : NEGOCIO.telefonos;
+const urlAbsoluta = new URL(urlCasa(casa), Astro.site ?? Astro.url).href;
+const mensaje = `Hola, me interesa la propiedad Ref. ${casa.ref}: "${limpiarTexto(casa.titulo)}" (${precio}). ${urlAbsoluta}`;
+const wa = enlaceWhatsapp(casa.whatsapp, mensaje);
+
+const { data: similaresData } = await sb.from('casas').select(SELECT_TARJETA)
+  .eq('provincia', casa.provincia).neq('id', casa.id).neq('estado', 'vendida')
+  .order(casa.municipio ? 'municipio' : 'created_at', { ascending: true })
+  .limit(12);
+const similares = ((similaresData ?? []) as unknown as Casa[])
+  .sort((a, b) => Number(b.municipio === casa.municipio) - Number(a.municipio === casa.municipio))
+  .slice(0, 3);
+
+const ficha: [string, string | number | null | undefined][] = [
+  ['Operación', nombreOperacion(casa.operacion)],
+  ['Tipo', nombreTipo(casa.tipo)],
+  ['Habitaciones', casa.habitaciones],
+  ['Baños', casa.banos],
+  ['Superficie', casa.superficie != null ? `${Number(casa.superficie)} m²` : null],
+  ['Estado', ESTADOS[casa.estado]],
+];
+const fecha = new Date(casa.created_at).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+const tituloSeo = `${limpiarTexto(casa.titulo)} · ${precio}`;
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=300');
+---
+<Base titulo={tituloSeo} descripcion={`${nombreTipo(casa.tipo)} en ${lugar}. ${resumen(casa.descripcion, 140)}`}
+  imagen={fotos[0] ? urlFoto(fotos[0].path) : undefined} claseBody="con-barra">
+  <div class="contenedor">
+    <nav class="migas" aria-label="Migas de pan">
+      <a href="/">Inicio</a> › <a href="/catalogo">Catálogo</a> ›
+      {casa.municipio && <><a href={`/catalogo?municipio=${encodeURIComponent(casa.municipio)}`}>{casa.municipio}</a> ›</>}
+      <span>Ref. {casa.ref}</span>
+    </nav>
+
+    <div class="detalle">
+      <div>
+        <div class="galeria" id="galeria" data-total={fotos.length}>
+          <div class="galeria-principal">
+            <img id="foto-principal" src={urlFoto(fotos[0]?.path)} alt={casa.titulo} fetchpriority="high"
+              width={fotos[0]?.ancho ?? 1600} height={fotos[0]?.alto ?? 1000} />
+            {fotos.length > 1 && <>
+              <button class="galeria-flecha izq" type="button" data-mover="-1" aria-label="Foto anterior">‹</button>
+              <button class="galeria-flecha der" type="button" data-mover="1" aria-label="Foto siguiente">›</button>
+              <span class="galeria-contador"><span id="foto-num">1</span> / {fotos.length}</span>
+            </>}
+          </div>
+          {fotos.length > 1 && (
+            <div class="galeria-miniaturas">
+              {fotos.map((f, i) => (
+                <button type="button" data-indice={i} data-src={urlFoto(f.path)} aria-current={i === 0 ? 'true' : 'false'} aria-label={`Ver foto ${i + 1}`}>
+                  <img src={urlFoto(f.thumb_path)} alt="" loading="lazy" width="92" height="69" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div class="panel" style="margin-top:1.2rem">
+          <h1 style="font-size:clamp(1.5rem,3vw,2.1rem)">{casa.titulo}</h1>
+          <p style="margin:0;color:var(--gris)">📍 {lugar}</p>
+          <dl class="ficha">
+            {ficha.filter(([, v]) => v != null && v !== '').map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}
+          </dl>
+          {casa.extras?.length > 0 && <>
+            <h2 style="font-size:1.25rem">Extras</h2>
+            <ul class="extras">{casa.extras.map((e) => <li>{e}</li>)}</ul>
+          </>}
+          {casa.descripcion && <>
+            <h2 style="font-size:1.25rem;margin-top:1.4rem">Descripción</h2>
+            <div class="descripcion">{limpiarTexto(casa.descripcion)}</div>
+          </>}
+          <div class="meta" style="margin-top:1.4rem">
+            <span>Ref. {casa.ref}</span><span>Publicada el {fecha}</span><span>{casa.visitas} visitas</span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel panel-contacto">
+        {casa.estado === 'vendida' && <div class="aviso-vendida">Esta propiedad ya se vendió. Escríbenos y te buscamos una parecida.</div>}
+        {casa.estado === 'reservada' && <div class="aviso-vendida" style="background:var(--aviso)">Reservada. Puedes quedar en lista de espera.</div>}
+        <span class="etiqueta" style="justify-self:start">{nombreOperacion(casa.operacion)}</span>
+        <p class="precio-grande">{precio}</p>
+        <a class="btn btn-whatsapp btn-ancho" href={wa} target="_blank" rel="noopener">Contactar por WhatsApp</a>
+        {telefonos.map((t) => <a class="btn btn-borde btn-ancho" href={enlaceTel(t)}>Llamar · {t}</a>)}
+        <button class="btn btn-marino btn-ancho" type="button" id="compartir" data-url={urlAbsoluta} data-titulo={tituloSeo}>Compartir</button>
+        <p style="margin:.3rem 0 0;font-size:.85rem;color:var(--gris)">Atiende: <b>{NEGOCIO.agente}</b>, {NEGOCIO.nombreCompleto}</p>
+      </aside>
+    </div>
+
+    {similares.length > 0 && (
+      <section class="seccion" style="padding-top:0">
+        <h2>También te puede interesar</h2>
+        <div class="rejilla">{similares.map((c) => <TarjetaCasa casa={c} />)}</div>
+      </section>
+    )}
+  </div>
+
+  <div class="barra-movil">
+    <a class="btn btn-whatsapp" href={wa} target="_blank" rel="noopener">WhatsApp</a>
+    <a class="btn btn-marino" href={enlaceTel(telefonos[0])}>Llamar</a>
+  </div>
+
+  <script define:vars={{ ref: casa.ref, sbUrl: SUPABASE_URL, sbKey: SUPABASE_KEY }}>
+    // Sumar una visita (una vez por navegador cada 12 h)
+    try {
+      const k = 'visto-' + ref;
+      const antes = Number(localStorage.getItem(k) || 0);
+      if (Date.now() - antes > 12 * 3600e3) {
+        fetch(sbUrl + '/rest/v1/rpc/sumar_visita', {
+          method: 'POST',
+          headers: { apikey: sbKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_ref: ref }),
+        });
+        localStorage.setItem(k, String(Date.now()));
+      }
+    } catch (e) {}
+  </script>
+  <script>
+    const g = document.getElementById('galeria');
+    const img = document.getElementById('foto-principal') as HTMLImageElement | null;
+    const num = document.getElementById('foto-num');
+    const minis = [...document.querySelectorAll<HTMLButtonElement>('.galeria-miniaturas button')];
+    let actual = 0;
+    function ir(i: number) {
+      if (!img || !minis.length) return;
+      actual = (i + minis.length) % minis.length;
+      img.src = minis[actual].dataset.src!;
+      minis.forEach((b, j) => b.setAttribute('aria-current', String(j === actual)));
+      minis[actual].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      if (num) num.textContent = String(actual + 1);
+    }
+    minis.forEach((b) => b.addEventListener('click', () => ir(Number(b.dataset.indice))));
+    g?.querySelectorAll<HTMLButtonElement>('[data-mover]').forEach((b) => b.addEventListener('click', () => ir(actual + Number(b.dataset.mover))));
+    document.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') ir(actual - 1); if (e.key === 'ArrowRight') ir(actual + 1); });
+    // Deslizar con el dedo
+    let x0: number | null = null;
+    img?.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    img?.addEventListener('touchend', (e) => {
+      if (x0 == null) return;
+      const dx = e.changedTouches[0].clientX - x0;
+      if (Math.abs(dx) > 40) ir(actual + (dx < 0 ? 1 : -1));
+      x0 = null;
+    });
+    // Precargar la siguiente
+    minis.slice(1, 3).forEach((b) => { const i = new Image(); i.src = b.dataset.src!; });
+
+    const btn = document.getElementById('compartir') as HTMLButtonElement | null;
+    btn?.addEventListener('click', async () => {
+      const url = btn.dataset.url!, title = btn.dataset.titulo!;
+      if (navigator.share) { try { await navigator.share({ title, url }); } catch {} return; }
+      await navigator.clipboard?.writeText(url);
+      btn.textContent = '¡Enlace copiado!';
+      setTimeout(() => (btn.textContent = 'Compartir'), 2000);
+    });
+  </script>
+</Base>

@@ -1,0 +1,29 @@
+---
+import { urlFoto, type Casa } from '../lib/supabase';
+import { formatoPrecio, nombreOperacion, nombreTipo, primeraFoto, ubicacion, urlCasa } from '../lib/formato';
+
+interface Props { casa: Casa; }
+const { casa } = Astro.props;
+const foto = primeraFoto(casa.fotos);
+---
+<a class="tarjeta" href={urlCasa(casa)}>
+  <div class="tarjeta-foto">
+    <img src={urlFoto(foto?.thumb_path)} alt={casa.titulo} loading="lazy" decoding="async" width="480" height="360" />
+    <div class="etiquetas">
+      <span class="etiqueta">{nombreOperacion(casa.operacion)}</span>
+      {casa.destacada && casa.estado === 'disponible' && <span class="etiqueta etiqueta-destacada">Destacada</span>}
+      {casa.estado === 'reservada' && <span class="etiqueta etiqueta-reservada">Reservada</span>}
+      {casa.estado === 'vendida' && <span class="etiqueta etiqueta-vendida">Vendida</span>}
+    </div>
+  </div>
+  <div class="tarjeta-cuerpo">
+    <span class="tarjeta-precio">{formatoPrecio(casa.precio, casa.moneda, casa.periodo)}</span>
+    <span class="tarjeta-titulo">{casa.titulo}</span>
+    <span class="tarjeta-lugar">{nombreTipo(casa.tipo)} · {ubicacion(casa)}</span>
+    <div class="datos">
+      {casa.habitaciones != null && <span title="Habitaciones">🛏 {casa.habitaciones} hab.</span>}
+      {casa.banos != null && <span title="Baños">🛁 {casa.banos} {casa.banos === 1 ? 'baño' : 'baños'}</span>}
+      {casa.superficie != null && <span title="Superficie">📐 {Number(casa.superficie)} m²</span>}
+    </div>
+  </div>
+</a>

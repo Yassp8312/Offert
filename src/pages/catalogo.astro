@@ -1,0 +1,159 @@
+---
+import Base from '../layouts/Base.astro';
+import TarjetaCasa from '../components/TarjetaCasa.astro';
+import { clientePublico, SELECT_TARJETA, type Casa } from '../lib/supabase';
+import { MONEDAS, MUNICIPIOS_HABANA, OPERACIONES, POR_PAGINA, PROVINCIAS, TIPOS } from '../lib/config';
+
+const p = Astro.url.searchParams;
+const f = {
+  operacion: p.get('operacion') ?? '',
+  tipo: p.get('tipo') ?? '',
+  provincia: p.get('provincia') ?? '',
+  municipio: p.get('municipio') ?? '',
+  hab: p.get('hab') ?? '',
+  min: p.get('min') ?? '',
+  max: p.get('max') ?? '',
+  moneda: p.get('moneda') ?? '',
+  q: (p.get('q') ?? '').trim().slice(0, 60),
+  orden: p.get('orden') ?? 'recientes',
+  vendidas: p.get('vendidas') === '1',
+};
+const pagina = Math.max(1, Number(p.get('pagina')) || 1);
+
+const sb = clientePublico();
+let consulta = sb.from('casas').select(SELECT_TARJETA, { count: 'exact' });
+if (f.operacion) {
+  // "venta_permuta" aparece tanto en venta como en permuta
+  if (f.operacion === 'venta' || f.operacion === 'permuta') consulta = consulta.in('operacion', [f.operacion, 'venta_permuta']);
+  else consulta = consulta.eq('operacion', f.operacion);
+}
+if (f.tipo) consulta = f.tipo === 'casa' ? consulta.in('tipo', ['casa', 'casa_independiente', 'biplanta']) : consulta.eq('tipo', f.tipo);
+if (f.provincia) consulta = consulta.eq('provincia', f.provincia);
+if (f.municipio) consulta = consulta.eq('municipio', f.municipio);
+if (f.hab) consulta = consulta.gte('habitaciones', Number(f.hab));
+if (f.min) consulta = consulta.gte('precio', Number(f.min));
+if (f.max) consulta = consulta.lte('precio', Number(f.max));
+if (f.moneda) consulta = consulta.eq('moneda', f.moneda);
+if (!f.vendidas) consulta = consulta.neq('estado', 'vendida');
+if (f.q) {
+  const q = f.q.replace(/[%,()*]/g, ' ');
+  consulta = consulta.or(`titulo.ilike.%${q}%,localidad.ilike.%${q}%,municipio.ilike.%${q}%,descripcion.ilike.%${q}%`);
+}
+if (f.orden === 'barato') consulta = consulta.order('precio', { ascending: true, nullsFirst: false });
+else if (f.orden === 'caro') consulta = consulta.order('precio', { ascending: false, nullsFirst: false });
+else consulta = consulta.order('destacada', { ascending: false }).order('created_at', { ascending: false });
+
+const desde = (pagina - 1) * POR_PAGINA;
+const { data, count, error } = await consulta.range(desde, desde + POR_PAGINA - 1);
+const casas = (data ?? []) as unknown as Casa[];
+const total = count ?? 0;
+const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+
+function enlacePagina(n: number) {
+  const u = new URLSearchParams(p);
+  if (n === 1) u.delete('pagina'); else u.set('pagina', String(n));
+  const s = u.toString();
+  return `/catalogo${s ? '?' + s : ''}`;
+}
+
+const tituloPagina = f.operacion ? `Propiedades en ${OPERACIONES[f.operacion]?.toLowerCase() ?? ''}` : 'Catálogo de propiedades';
+const hayFiltros = [f.operacion, f.tipo, f.provincia, f.municipio, f.hab, f.min, f.max, f.moneda, f.q].some(Boolean);
+Astro.response.headers.set('Cache-Control', 'public, max-age=30, s-maxage=120');
+---
+<Base titulo={tituloPagina} descripcion="Busca casas, apartamentos y terrenos en Cuba por zona, precio y cuartos.">
+  <div class="contenedor seccion">
+    <div class="seccion-cabeza">
+      <div>
+        <h1>{tituloPagina}</h1>
+        <p>{error ? 'No pudimos cargar el catálogo. Prueba de nuevo en un momento.' : `${total} ${total === 1 ? 'propiedad encontrada' : 'propiedades encontradas'}`}</p>
+      </div>
+    </div>
+
+    <div class="catalogo">
+      <form class="filtros" method="get" action="/catalogo">
+        <details class="filtros-movil" open>
+          <summary><h2>Filtrar</h2></summary>
+          <div class="filtros-cuerpo" style="display:grid;gap:.9rem;margin-top:.9rem">
+            <label>Buscar
+              <input type="search" name="q" value={f.q} placeholder="Zona, reparto, piscina…" />
+            </label>
+            <label>Operación
+              <select name="operacion">
+                <option value="">Todas</option>
+                {Object.entries(OPERACIONES).map(([v, n]) => <option value={v} selected={f.operacion === v}>{n}</option>)}
+              </select>
+            </label>
+            <label>Tipo
+              <select name="tipo">
+                <option value="">Todos</option>
+                {Object.entries(TIPOS).map(([v, n]) => <option value={v} selected={f.tipo === v}>{n}</option>)}
+              </select>
+            </label>
+            <label>Provincia
+              <select name="provincia">
+                <option value="">Todas</option>
+                {PROVINCIAS.map((pr) => <option value={pr} selected={f.provincia === pr}>{pr}</option>)}
+              </select>
+            </label>
+            <label>Municipio
+              <input name="municipio" list="lista-municipios" value={f.municipio} placeholder="Ej. Playa" />
+              <datalist id="lista-municipios">{MUNICIPIOS_HABANA.map((m) => <option value={m} />)}</datalist>
+            </label>
+            <label>Habitaciones (mínimo)
+              <select name="hab">
+                <option value="">Cualquiera</option>
+                {[1, 2, 3, 4, 5].map((n) => <option value={n} selected={f.hab === String(n)}>{n}+</option>)}
+              </select>
+            </label>
+            <div class="fila-2">
+              <label>Precio mín.<input type="number" name="min" min="0" step="1000" value={f.min} inputmode="numeric" /></label>
+              <label>Precio máx.<input type="number" name="max" min="0" step="1000" value={f.max} inputmode="numeric" /></label>
+            </div>
+            <div class="fila-2">
+              <label>Moneda
+                <select name="moneda">
+                  <option value="">Todas</option>
+                  {MONEDAS.map((m) => <option value={m} selected={f.moneda === m}>{m}</option>)}
+                </select>
+              </label>
+              <label>Ordenar
+                <select name="orden">
+                  <option value="recientes" selected={f.orden === 'recientes'}>Recientes</option>
+                  <option value="barato" selected={f.orden === 'barato'}>Más baratas</option>
+                  <option value="caro" selected={f.orden === 'caro'}>Más caras</option>
+                </select>
+              </label>
+            </div>
+            <label style="display:flex;gap:.5rem;align-items:center;font-weight:500">
+              <input type="checkbox" name="vendidas" value="1" checked={f.vendidas} style="width:auto" /> Mostrar vendidas
+            </label>
+            <button class="btn btn-marino btn-ancho" type="submit">Aplicar filtros</button>
+            {hayFiltros && <a href="/catalogo" style="text-align:center;font-size:.9rem">Quitar filtros</a>}
+          </div>
+        </details>
+      </form>
+
+      <div>
+        {casas.length > 0
+          ? <div class="rejilla">{casas.map((c) => <TarjetaCasa casa={c} />)}</div>
+          : <div class="vacio"><p>No hay propiedades con esos filtros.</p><a class="btn btn-borde" href="/catalogo">Ver todas</a></div>}
+
+        {paginas > 1 && (
+          <nav class="paginacion" aria-label="Páginas">
+            {pagina > 1 && <a href={enlacePagina(pagina - 1)} rel="prev">← Anterior</a>}
+            {Array.from({ length: paginas }, (_, i) => i + 1)
+              .filter((n) => n === 1 || n === paginas || Math.abs(n - pagina) <= 2)
+              .map((n) => n === pagina ? <span class="actual" aria-current="page">{n}</span> : <a href={enlacePagina(n)}>{n}</a>)}
+            {pagina < paginas && <a href={enlacePagina(pagina + 1)} rel="next">Siguiente →</a>}
+          </nav>
+        )}
+      </div>
+    </div>
+  </div>
+  <script>
+    // En móvil los filtros arrancan plegados
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      document.querySelector('details.filtros-movil')?.removeAttribute('open');
+    }
+  </script>
+</Base>
